@@ -4,7 +4,7 @@
 # - left, a quick tap = mute/unmute
 # - top, to the right = next song, to the left = previous, one song per slide
 # niri ignores touches that start at the edges (palm detection), so the cursor stays put.
-# reads the touchpad directly, so your user has to be in the "input" group
+# reads the touchpad directly, which 70-touchpad-edges.rules allows (no need for the "input" group)
 import os
 import subprocess
 import sys
@@ -34,7 +34,7 @@ def run(edge, direction):
 
 pad = next((d for d in map(InputDevice, list_devices()) if "Touchpad" in d.name), None)
 if not pad:
-    sys.exit("no touchpad found (is your user in the input group?)")
+    sys.exit("no touchpad found (is 70-touchpad-edges.rules installed?)")
 
 ax, ay = pad.absinfo(e.ABS_X), pad.absinfo(e.ABS_Y)
 strip = EDGE_MM * ax.resolution
