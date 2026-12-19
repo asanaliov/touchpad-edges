@@ -20,11 +20,14 @@ them to your own (for example `wpctl`, `brightnessctl` and `playerctl`).
 
 ```sh
 sudo dnf install python3-evdev
-sudo usermod -aG input $USER   # then log out and back in
+sudo cp 70-touchpad-edges.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+sudo udevadm trigger --action=change --property-match=ID_INPUT_TOUCHPAD=1
 ./touchpad-edges
 ```
 
-Being in the `input` group lets every program you run read all your input devices, the keyboard included.
+The udev rule gives the logged-in user access to the touchpad only. Don't join the `input` group for this:
+it lets every program you run read your keyboard too, passwords included.
 
 To start it with niri, add this to `config.kdl` with the path to the script:
 

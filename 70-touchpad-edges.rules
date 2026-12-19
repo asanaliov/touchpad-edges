@@ -1,0 +1,2 @@
+# lets the logged-in user read the touchpad, and only the touchpad, without joining the "input" group
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"
