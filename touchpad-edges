@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+# slide one finger along the edge of the touchpad:
+# - left, up or down = volume, right = brightness, 5% per step
+# - left, a quick tap = mute/unmute
+# - top, to the right = next song, to the left = previous, one song per slide
+# niri ignores touches that start at the edges (palm detection), so the cursor stays put.
+# reads the touchpad directly, so your user has to be in the "input" group
+import os
+import subprocess
+import sys
+
+from evdev import InputDevice, ecodes as e, list_devices
+
+EDGE_MM = 8   # width of the side strips, about as wide as the part niri ignores
+TOP_MM = 4    # height of the top strip, thin so normal cursor moves don't start in it
+SONG_MM = 20  # how far to slide along the top to change the song
+STEPS = 15    # steps in a slide over the whole height
+TAP_S = 0.3   # a tap is shorter than this (seconds)...
+TAP_MM = 2    # ...and moves less than this
+
+NIRI = os.path.expanduser("~/.config/niri")
+SHELL = ["qs", "-c", "cc", "ipc", "call"]
+ACTIONS = {
+    "left": {"up": SHELL + ["osd", "volumeUp"], "down": SHELL + ["osd", "volumeDown"],
+             "tap": SHELL + ["osd", "toggleMute"]},
+    "right": {"up": [NIRI + "/scripts/brightness", "up"], "down": [NIRI + "/scripts/brightness", "down"]},
+    "top": {"right": SHELL + ["media", "next"], "left": SHELL + ["media", "previous"]},
+}
+
+
+def run(edge, direction):
+    subprocess.run(["timeout", "2", *ACTIONS[edge][direction]])
+
+
+pad = next((d for d in map(InputDevice, list_devices()) if "Touchpad" in d.name), None)
+if not pad:
+    sys.exit("no touchpad found (is your user in the input group?)")
+
+ax, ay = pad.absinfo(e.ABS_X), pad.absinfo(e.ABS_Y)
+strip = EDGE_MM * ax.resolution
+top = TOP_MM * ay.resolution
+song = SONG_MM * ax.resolution
+still = TAP_MM * ax.resolution
+step = ay.max // STEPS
+x, y = ax.value, ay.value
+landed = lifted = one_finger = False
+edge = None
+
+for ev in pad.read_loop():
+    if ev.type == e.EV_ABS and ev.code == e.ABS_X:
+        x = ev.value
+    elif ev.type == e.EV_ABS and ev.code == e.ABS_Y:
+        y = ev.value
+    elif ev.type == e.EV_KEY and ev.code == e.BTN_TOUCH:
+        landed = ev.value == 1
+        lifted = not landed
+    elif ev.type == e.EV_KEY and ev.code == e.BTN_TOOL_FINGER:
+        one_finger = ev.value == 1  # goes to 0 when the finger lifts or a second one lands
+    elif ev.type == e.EV_SYN and ev.code == e.SYN_REPORT:  # x and y are complete from here on
+        from_side = min(x, ax.max - x)
+        if landed:
+            landed = False
+            edge = None
+            # base/touchpad.kdl exists while the touchpad is turned off (scripts/touchpad)
+            if one_finger and not os.path.exists(NIRI + "/base/touchpad.kdl"):
+                if from_side < strip:  # the sides win in the corners
+                    edge = "left" if x < strip else "right"
+                elif y < top:
+                    edge = "top"
+                start_x, start_y = x, y
+                start_time = ev.timestamp()
+                tap = True
+        elif lifted:
+            if edge == "left" and tap and ev.timestamp() - start_time < TAP_S:
+                run("left", "tap")
+            edge = None
+        elif not one_finger or (y > 2 * top if edge == "top" else from_side > 2 * strip):
+            edge = None
+        if edge and max(abs(x - start_x), abs(y - start_y)) > still:
+            tap = False
+        if edge == "top":
+            if abs(x - start_x) >= song:
+                run("top", "right" if x > start_x else "left")
+                edge = None  # one song per slide
+        elif edge and abs(start_y - y) >= step:
+            up = y < start_y  # y grows downwards
+            start_y += -step if up else step
+            run(edge, "up" if up else "down")
